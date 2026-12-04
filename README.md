@@ -1,7 +1,7 @@
 # .github
 
 Shared CI and delivery for the `damianhoward` repositories. The `ci`, `codeql`, `dep-review`,
-`dependency-check`, `dependency-submission`, `automerge`, `deploy`, and `release` pipelines are
+`dependency-check`, `dependency-submission`, `deploy`, and `release` pipelines are
 defined once here as reusable workflows; each repository calls them so the pipeline is identical
 everywhere and changes land in one place.
 
@@ -19,21 +19,21 @@ current, arriving as reviewable pull requests.
 | `.github/workflows/dep-review.yml`            | Dependency review; fails a PR on a high-severity advisory.                                                                                                             |
 | `.github/workflows/dependency-check.yml`      | Weekly OWASP dependency-check; fails on CVSS >= 7.0. Needs an `NVD_API_KEY` secret.                                                                                    |
 | `.github/workflows/dependency-submission.yml` | Submits the resolved Gradle dependency graph. `dep-review.yml` and Dependabot alerts see no JVM dependency without it.                                                 |
-| `.github/workflows/automerge.yml`             | Enables auto-merge so GitHub squash-merges once the required checks pass. Needs the `APP_PRIVATE_KEY` secret; the app is named by its public client ID.                |
 | `.github/workflows/deploy.yml`                | Production deploy: re-runs the gate, ships the tested artifact, switches release atomically, gates on readiness, rolls back on the host. Needs the `DEPLOY_*` secrets. |
 | `.github/workflows/release.yml`               | Verifies a tagged commit, then publishes its release. Notes-only unless artifacts are named.                                                                           |
 
 ## This repository's own gate
 
-`lint.yml` and `check-temurin.yml` are the only workflows here that are not reusable — everything
-else in the table is `on: workflow_call`. `lint.yml` holds every `setup-java` step to one exact
-Temurin build, which is the build every service's runtime is linked from. `check-temurin.yml` runs
-weekly and, when Adoptium publishes a newer Temurin 25, opens two pull requests that wait for a
-person: the pin here, and the matching `runtime-jdk-floor` raise in build-conventions, whose release
-relinks every service.
+`lint.yml`, `check-temurin.yml` and `automerge-sweep.yml` are the only workflows here that are not
+reusable — everything else in the table is `on: workflow_call`. `lint.yml` holds every `setup-java`
+step to one exact Temurin build, which is the build every service's runtime is linked from.
+`check-temurin.yml` runs weekly and, when Adoptium publishes a newer Temurin 25, opens two pull
+requests that wait for a person: the pin here, and the matching `runtime-jdk-floor` raise in
+build-conventions, whose release relinks every service. `automerge-sweep.yml` is the estate's
+auto-merge, described [below](#auto-merge).
 
-This repository carries no auto-merge caller, and that is the one place the estate's uniformity
-is deliberately broken. Every other repository's changes reach that repository; these reach all of
+The sweep leaves this repository out, and that is the one place the estate's uniformity is
+deliberately broken. Every other repository's changes reach that repository; these reach all of
 them, at `@main`, with `secrets: inherit`. A green lint is not a review of a file that runs
 everywhere with every repository's credentials — and the exposure is the same whoever opened the
 pull request, because a Dependabot action-SHA bump edits the shared workflows exactly as an owner
@@ -67,7 +67,24 @@ Callers trigger it on `push` to `main` and on `pull_request`: the comparison nee
 for the base and for the head. `dep-review.yml` waits up to ten minutes for the pull request's
 snapshot rather than deciding on a graph that is still being written.
 
-## Why auto-merge does not use `GITHUB_TOKEN`
+## Auto-merge
+
+`automerge-sweep.yml` runs every 30 minutes and on demand. It switches on auto-merge for open,
+non-draft pull requests in the repositories `scripts/automerge-sweep.sh` names, when they were
+opened by `damian1000`, by `dependabot[bot]`, or by the estate's app on an
+`adopt-build-conventions-` branch, from a branch of the same repository. GitHub then squash-merges
+each once that repository's required checks pass. These repositories are public, and a green build
+is not a review, so nobody else's pull request is admitted. A repository whose `main` requires no
+check besides the pull request body scan is refused rather than swept, because `--auto` with
+nothing to wait for merges at once.
+
+It runs on a schedule, not on a pull request event. A workflow that a pull request can start,
+holding a key that can merge anywhere in the organisation, keeps a stranger's fork out only for as
+long as its author check is written correctly. This one cannot be started by a pull request at
+all: it reads them from the API as data. The cost is up to half an hour between a pull request
+opening and its merge being queued.
+
+### Why it does not use `GITHUB_TOKEN`
 
 GitHub does not raise workflow runs for events triggered by `GITHUB_TOKEN`. A merge performed
 with it therefore lands on `main` and starts nothing — no CI run against `main`, and, in the
@@ -80,21 +97,12 @@ that auto-merged on 2026-07-14 under the previous `GITHUB_TOKEN` workflow:
 | kotlin-blockchain    | `d8a9fc43`   | none       | none          |
 | sudoku-dancing-links | `153e95ee`   | none       | none          |
 
-`automerge.yml` merges with a token minted per run from the organisation's app — named by its
-public client ID in the workflow, authenticated by `APP_PRIVATE_KEY` held once at organisation
-level — so the push behaves like any other and no
-long-lived credential sits in a repository. It cannot be `GITHUB_TOKEN` for the reason above. The
-fine-grained personal access token this replaced expired overnight on 2026-08-12 and blocked
-nothing visibly, because auto-merge fails as a workflow run that no required check depends on.
-
-It also runs on `pull_request_target` rather than `pull_request`. A `pull_request` run raised
-by Dependabot is given Dependabot's secret scope instead of the repository's Actions secrets,
-so the token would arrive empty. `pull_request_target` reads them because it runs in the base
-repository's context; the trigger is only hazardous when a workflow checks out and executes the
-pull request's code, and this one checks out nothing.
-
-Auto-merge is restricted to non-draft pull requests authored by `damian1000` or
-`dependabot[bot]`. These repositories are public, and a green build is not a review.
+The sweep enables auto-merge with a token minted per run from the organisation's app — named by
+its public client ID in the workflow, authenticated by `APP_PRIVATE_KEY` held once at organisation
+level — so the merge behaves like any other push and no long-lived credential sits in a
+repository. A personal access token in its place expired overnight and blocked nothing visibly:
+a sweep that fails is a failed workflow run, which no required check depends on, so the run
+failing is the notification.
 
 ## How a change reaches production
 
@@ -258,17 +266,4 @@ jobs:
     uses: damianhoward/.github/.github/workflows/release.yml@main
     with:
       build-command: clean build
-```
-
-`automerge.yml` replaces each repository's `dependabot-automerge.yml`:
-
-```yaml
-name: Auto-merge
-on:
-  pull_request_target:
-    branches: [main]
-jobs:
-  auto-merge:
-    uses: damianhoward/.github/.github/workflows/automerge.yml@main
-    secrets: inherit
 ```

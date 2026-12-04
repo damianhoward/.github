@@ -53,7 +53,7 @@ jobs:
       # The app rather than GITHUB_TOKEN: a pull request opened with GITHUB_TOKEN starts no
       # workflows, so its required checks would never report, and GITHUB_TOKEN cannot reach
       # build-conventions at all. Neither pull request is on an adopt-build-conventions- branch,
-      # so the shared auto-merge leaves both for a person.
+      # so the auto-merge sweep leaves both for a person.
       - name: Mint a token for the pull requests
         if: steps.compare.outputs.changed == 'true'
         id: token
