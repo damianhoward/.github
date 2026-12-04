@@ -1,0 +1,45 @@
+name: Auto-merge sweep
+
+# Switches on auto-merge across the estate for the pull requests that may land without a person;
+# scripts/automerge-sweep.sh says which, and why this runs on a schedule rather than on a pull request.
+#
+# Every 30 minutes, so a Dependabot bump or a release adoption starts merging within half an hour of
+# opening. Dependabot opens its pull requests weekly, so the delay costs little, and a run is about
+# twenty seconds of a public repository's free minutes. workflow_dispatch runs it at once, which is
+# what to do straight after tagging a build-conventions release.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: automerge-sweep
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The app rather than GITHUB_TOKEN, for two reasons. GITHUB_TOKEN reaches only this repository.
+      # And GitHub starts no workflow runs for a merge made with it, so main would take commits that
+      # nothing built and the repositories that deploy on merge would stop deploying, with nothing
+      # reporting an error. The token is minted per run and expires within the hour; the client ID is
+      # public, and only the private key authenticates.
+      - name: Mint a token for the organisation
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liKETBZTId31TxdS
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: damianhoward
+
+      - name: Enable auto-merge where it is admitted
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bash scripts/automerge-sweep.sh
