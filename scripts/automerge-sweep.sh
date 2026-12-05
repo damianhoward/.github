@@ -64,7 +64,7 @@ candidates() {
              or .user.login == "dependabot[bot]"
              or (.user.login == "damianhoward-automerge[bot]"
                  and (.head.ref | startswith("adopt-build-conventions-"))))
-    | .html_url'
+    | "\(.html_url) \(.user.login)"'
 }
 
 failed=0
@@ -84,16 +84,27 @@ for repo in "${REPOS[@]}"; do
     failed=1
     continue
   fi
-  for url in $urls; do
+  while read -r url author; do
+    [ -n "$url" ] || continue
     if [ "${SWEEP_DRY_RUN:-0}" = 1 ]; then
       echo "would enable: $url"
-    elif gh pr merge --auto --squash "$url"; then
+    # stdin closed, or gh could read the rest of this loop's list as its own input.
+    elif out="$(gh pr merge --auto --squash "$url" 2>&1 </dev/null)"; then
       echo "enabled: $url"
+    # A pull request whose checks have already passed is merged on the spot rather than queued, so
+    # one sweep can merge a Dependabot update and leave its sibling in the same repository
+    # conflicting on the lockfile they both touch. Dependabot rebases that sibling itself within
+    # minutes and the next sweep enables it, so failing the run would notify about something nobody
+    # needs to do. Only Dependabot's are excused: a conflict on anyone else's needs a person. The
+    # cost is that one Dependabot cannot rebase shows up only as a pull request left open.
+    elif [ "$author" = "dependabot[bot]" ] && grep -qF 'Pull Request has merge conflicts' <<<"$out"; then
+      echo "::notice::$url conflicts with main; left for Dependabot to rebase and the next sweep to enable"
     else
+      echo "$out"
       echo "::error::could not enable auto-merge on $url"
       failed=1
     fi
-  done
+  done <<<"$urls"
 done
 
 # A failed run is the notification. Without it a sweep that stopped working would look exactly like an

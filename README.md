@@ -78,6 +78,10 @@ is not a review, so nobody else's pull request is admitted. A repository whose `
 check besides the pull request body scan is refused rather than swept, because `--auto` with
 nothing to wait for merges at once.
 
+Any pull request it cannot enable fails the run, with one exception. A Dependabot update that
+conflicts with `main`, usually because a sibling merged earlier in the same sweep, is logged as a
+notice, since Dependabot rebases it and the next sweep enables it.
+
 It runs on a schedule, not on a pull request event. A workflow that a pull request can start,
 holding a key that can merge anywhere in the organisation, keeps a stranger's fork out only for as
 long as its author check is written correctly. This one cannot be started by a pull request at
