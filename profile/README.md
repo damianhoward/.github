@@ -25,6 +25,7 @@ The components are separately deployed and versioned. `position-ledger` and `tra
 
 ## Other Engineering Work
 
+- **[rfq-negotiation](https://github.com/damianhoward/rfq-negotiation)** models request-for-quote negotiation over a limit order book: every quote and counter rests as an ordinary order, so every trade is a genuine price-time match. It is a tested domain model, not yet a running service.
 - **[portfolio-manager](https://github.com/damianhoward/portfolio-manager)** provides authenticated clients for Binance and Bitfinex, with venue-specific HMAC signing and a safety-focused withdrawal workflow.
 - **[stocks-analysis-us](https://github.com/damianhoward/stocks-analysis-us)** builds and ranks a US equity universe from public fundamentals and exports the results to Excel.
 
